@@ -387,6 +387,12 @@ func Test_getNestedValue(t *testing.T) {
 	}
 }
 
+func Test_getNestedValue_rejects_negative_index(t *testing.T) {
+	if _, err := getNestedValue([]interface{}{"first"}, "[-1]", defaultSeparator); err == nil {
+		t.Fatal("expected a negative array index to return an error")
+	}
+}
+
 func Test_makeAlias(t *testing.T) {
 	testCases := []struct {
 		tag       string

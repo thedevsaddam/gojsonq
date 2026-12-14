@@ -53,6 +53,16 @@ func toFloat64(v interface{}) (float64, bool) {
 		f = float64(u)
 	case int64:
 		f = float64(u)
+	case uint:
+		f = float64(u)
+	case uint8:
+		f = float64(u)
+	case uint16:
+		f = float64(u)
+	case uint32:
+		f = float64(u)
+	case uint64:
+		f = float64(u)
 	case float32:
 		f = float64(u)
 	case float64:
@@ -103,67 +113,49 @@ func sortList(list []interface{}, asc bool) []interface{} {
 }
 
 type sortMap struct {
-	data      interface{}
 	key       string
 	desc      bool
 	separator string
 	errs      []error
 }
 
-// Sort sorts the slice of maps
+// Sort sorts a slice of maps using stable ordering and cached sort keys.
 func (s *sortMap) Sort(data interface{}) {
-	s.data = data
-	sort.Sort(s)
-}
-
-// Len satisfies the sort.Interface
-func (s *sortMap) Len() int {
-	return reflect.ValueOf(s.data).Len()
-}
-
-// Swap satisfies the sort.Interface
-func (s *sortMap) Swap(i, j int) {
-	if i > j {
-		i, j = j, i
-	}
-	list := reflect.ValueOf(s.data)
-	tmp := list.Index(i).Interface()
-	list.Index(i).Set(list.Index(j))
-	list.Index(j).Set(reflect.ValueOf(tmp))
-}
-
-// TODO: need improvement
-// Less satisfies the sort.Interface
-// This will work for string/float64 only
-func (s *sortMap) Less(i, j int) (res bool) {
-	list := reflect.ValueOf(s.data)
-	x := list.Index(i).Interface()
-	y := list.Index(j).Interface()
-
-	// compare nested values
-	if strings.Contains(s.key, s.separator) {
-		xv, errX := getNestedValue(x, s.key, s.separator)
-		if errX != nil {
-			s.errs = append(s.errs, errX)
-		}
-		yv, errY := getNestedValue(y, s.key, s.separator)
-		if errY != nil {
-			s.errs = append(s.errs, errY)
-		}
-		res = s.compare(xv, yv)
-	}
-
-	xv, okX := x.(map[string]interface{})
-	if !okX {
+	list := reflect.ValueOf(data)
+	if !list.IsValid() || list.Kind() != reflect.Slice {
 		return
 	}
-	yv := y.(map[string]interface{})
-	if mvx, ok := xv[s.key]; ok {
-		mvy := yv[s.key]
-		res = s.compare(mvx, mvy)
+	if s.separator == "" {
+		s.separator = defaultSeparator
 	}
 
-	return
+	keys := make([]interface{}, list.Len())
+	nested := strings.Contains(s.key, s.separator)
+	order := make([]int, list.Len())
+	for i := 0; i < list.Len(); i++ {
+		order[i] = i
+		item := list.Index(i).Interface()
+		if nested {
+			value, err := getNestedValue(item, s.key, s.separator)
+			if err != nil {
+				s.errs = append(s.errs, err)
+			}
+			keys[i] = value
+			continue
+		}
+		if object, ok := item.(map[string]interface{}); ok {
+			keys[i] = object[s.key]
+		}
+	}
+
+	sort.SliceStable(order, func(i, j int) bool {
+		return s.compare(keys[order[i]], keys[order[j]])
+	})
+	sorted := reflect.MakeSlice(list.Type(), list.Len(), list.Len())
+	for i, index := range order {
+		sorted.Index(i).Set(list.Index(index))
+	}
+	reflect.Copy(list, sorted)
 }
 
 // compare compare two values
@@ -191,8 +183,11 @@ func (s *sortMap) compare(x, y interface{}) (res bool) {
 
 // getNestedValue fetch nested value from node
 func getNestedValue(input interface{}, node, separator string) (interface{}, error) {
-	pp := strings.Split(node, separator)
-	for _, n := range pp {
+	return getNestedValueParts(input, strings.Split(node, separator))
+}
+
+func getNestedValueParts(input interface{}, parts []string) (interface{}, error) {
+	for _, n := range parts {
 		if isIndex(n) {
 			// find slice/array
 			if arr, ok := input.([]interface{}); ok {
@@ -201,8 +196,7 @@ func getNestedValue(input interface{}, node, separator string) (interface{}, err
 					return input, err
 				}
 				arrLen := len(arr)
-				if arrLen == 0 ||
-					indx > arrLen-1 {
+				if indx < 0 || indx >= arrLen {
 					return empty, errors.New("empty array")
 				}
 				input = arr[indx]
