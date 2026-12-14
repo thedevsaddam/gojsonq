@@ -128,6 +128,24 @@ func TestAs(t *testing.T) {
 	}
 }
 
+func TestAs_int64_types(t *testing.T) {
+	var intValue int64
+	if err := NewResult(float64(42)).As(&intValue); err != nil {
+		t.Fatal(err)
+	}
+	if intValue != 42 {
+		t.Fatalf("expected int64 42, got %d", intValue)
+	}
+
+	var uintValues []uint64
+	if err := NewResult([]interface{}{float64(1), float64(2)}).As(&uintValues); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(uintValues, []uint64{1, 2}) {
+		t.Fatalf("expected []uint64{1, 2}, got %#v", uintValues)
+	}
+}
+
 func TestBool(t *testing.T) {
 	testCases := []struct {
 		tag       string

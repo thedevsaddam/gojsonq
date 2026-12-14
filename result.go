@@ -47,13 +47,13 @@ func (r *Result) As(v interface{}) error {
 		method := rv.Type().String()
 		methodMap := map[string]string{
 			"*string": "String", "*bool": "Bool", "*time.Duration": "Duration",
-			"*int": "Int", "*int8": "Int8", "*int16": "Int16", "*int32": "Int32",
-			"*uint": "Uint", "*uint8": "Uint8", "*uint16": "Uint16", "*uint32": "Uint32",
+			"*int": "Int", "*int8": "Int8", "*int16": "Int16", "*int32": "Int32", "*int64": "Int64",
+			"*uint": "Uint", "*uint8": "Uint8", "*uint16": "Uint16", "*uint32": "Uint32", "*uint64": "Uint64",
 			"*float32": "Float32", "*float64": "Float64",
 
 			"*[]string": "StringSlice", "*[]bool": "BoolSlice", "*[]time.Duration": "DurationSlice",
-			"*[]int": "IntSlice", "*[]int8": "Int8Slice", "*[]int16": "Int16Slice", "*[]int32": "Int32Slice",
-			"*[]uint": "UintSlice", "*[]uint8": "Uint8Slice", "*[]uint16": "Uint16Slice", "*[]uint32": "Uint32Slice",
+			"*[]int": "IntSlice", "*[]int8": "Int8Slice", "*[]int16": "Int16Slice", "*[]int32": "Int32Slice", "*[]int64": "Int64Slice",
+			"*[]uint": "UintSlice", "*[]uint8": "Uint8Slice", "*[]uint16": "Uint16Slice", "*[]uint32": "Uint32Slice", "*[]uint64": "Uint64Slice",
 			"*[]float32": "Float32Slice", "*[]float64": "Float64Slice",
 		}
 

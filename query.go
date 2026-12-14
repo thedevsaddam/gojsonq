@@ -69,9 +69,10 @@ type QueryFunc func(x, y interface{}) (bool, error)
 
 // eq checks whether x, y are deeply eq
 func eq(x, y interface{}) (bool, error) {
-	// if the y value is numeric (int/int8-int64/float32/float64) then convert to float64
-	if fv, ok := toFloat64(y); ok {
-		y = fv
+	xv, okX := toFloat64(x)
+	yv, okY := toFloat64(y)
+	if okX && okY {
+		return xv == yv, nil
 	}
 	return reflect.DeepEqual(x, y), nil
 }
@@ -84,11 +85,10 @@ func neq(x, y interface{}) (bool, error) {
 
 // gt checks whether x is greather than y
 func gt(x, y interface{}) (bool, error) {
-	xv, ok := x.(float64)
+	xv, ok := toFloat64(x)
 	if !ok {
 		return false, fmt.Errorf("%v must be numeric", x)
 	}
-	// if the y value is numeric (int/int8-int64/float32/float64) then convert to float64
 	if fv, ok := toFloat64(y); ok {
 		return xv > fv, nil
 	}
@@ -97,11 +97,10 @@ func gt(x, y interface{}) (bool, error) {
 
 // lt checks whether x is less than y
 func lt(x, y interface{}) (bool, error) {
-	xv, ok := x.(float64)
+	xv, ok := toFloat64(x)
 	if !ok {
 		return false, fmt.Errorf("%v must be numeric", x)
 	}
-	// if the y value is numeric (int/int8-int64/float32/float64) then convert to float64
 	if fv, ok := toFloat64(y); ok {
 		return xv < fv, nil
 	}
@@ -110,11 +109,10 @@ func lt(x, y interface{}) (bool, error) {
 
 // gte checks whether x is greater than or equal to y
 func gte(x, y interface{}) (bool, error) {
-	xv, ok := x.(float64)
+	xv, ok := toFloat64(x)
 	if !ok {
 		return false, fmt.Errorf("%v must be numeric", x)
 	}
-	// if the y value is numeric (int/int8-int64/float32/float64) then convert to float64
 	if fv, ok := toFloat64(y); ok {
 		return xv >= fv, nil
 	}
@@ -123,11 +121,10 @@ func gte(x, y interface{}) (bool, error) {
 
 // lte checks whether x is less than or equal to y
 func lte(x, y interface{}) (bool, error) {
-	xv, ok := x.(float64)
+	xv, ok := toFloat64(x)
 	if !ok {
 		return false, fmt.Errorf("%v must be numeric", x)
 	}
-	// if the y value is numeric (int/int8-int64/float32/float64) then convert to float64
 	if fv, ok := toFloat64(y); ok {
 		return xv <= fv, nil
 	}
@@ -190,25 +187,13 @@ func strEndsWith(x, y interface{}) (bool, error) {
 
 // in checks if x exists in y e.g: in("id", []int{1,3,5,8})
 func in(x, y interface{}) (bool, error) {
-	if yv, ok := y.([]string); ok {
-		for _, v := range yv {
-			if ok, _ := eq(x, v); ok {
-				return true, nil
-			}
-		}
+	values := reflect.ValueOf(y)
+	if !values.IsValid() || (values.Kind() != reflect.Slice && values.Kind() != reflect.Array) {
+		return false, nil
 	}
-	if yv, ok := y.([]int); ok {
-		for _, v := range yv {
-			if ok, _ := eq(x, v); ok {
-				return true, nil
-			}
-		}
-	}
-	if yv, ok := y.([]float64); ok {
-		for _, v := range yv {
-			if ok, _ := eq(x, v); ok {
-				return true, nil
-			}
+	for i := 0; i < values.Len(); i++ {
+		if matched, _ := eq(x, values.Index(i).Interface()); matched {
+			return true, nil
 		}
 	}
 	return false, nil

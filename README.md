@@ -61,6 +61,44 @@ func main() {
 
 You can query your document using the various query methods such as **[Find](https://github.com/thedevsaddam/gojsonq/wiki/Queries#findpath)**, **[First](https://github.com/thedevsaddam/gojsonq/wiki/Queries#first)**, **[Nth](https://github.com/thedevsaddam/gojsonq/wiki/Queries#nthindex)**, **[Pluck](https://github.com/thedevsaddam/gojsonq/wiki/Queries#pluckproperty)**,  **[Where](https://github.com/thedevsaddam/gojsonq/wiki/Queries#wherekey-op-val)**, **[OrWhere](https://github.com/thedevsaddam/gojsonq/wiki/Queries#orwherekey-op-val)**, **[WhereIn](https://github.com/thedevsaddam/gojsonq/wiki/Queries#whereinkey-val)**, **[WhereStartsWith](https://github.com/thedevsaddam/gojsonq/wiki/Queries#wherestartswithkey-val)**, **[WhereEndsWith](https://github.com/thedevsaddam/gojsonq/wiki/Queries#whereendswithkey-val)**, **[WhereContains](https://github.com/thedevsaddam/gojsonq/wiki/Queries#wherecontainskey-val)**, **[Sort](https://github.com/thedevsaddam/gojsonq/wiki/Queries#sortorder)**,  **[GroupBy](https://github.com/thedevsaddam/gojsonq/wiki/Queries#groupbyproperty)**,  **[SortBy](https://github.com/thedevsaddam/gojsonq/wiki/Queries#sortbyproperty-order)** and so on. Also you can aggregate data after query using **[Avg](https://github.com/thedevsaddam/gojsonq/wiki/Queries#avgproperty)**,  **[Count](https://github.com/thedevsaddam/gojsonq/wiki/Queries#count)**, **[Max](https://github.com/thedevsaddam/gojsonq/wiki/Queries#maxproperty)**, **[Min](https://github.com/thedevsaddam/gojsonq/wiki/Queries#minproperty)**, **[Sum](https://github.com/thedevsaddam/gojsonq/wiki/Queries#sumproperty)** etc.
 
+### Typed results with generics
+
+The fluent API remains available. With Go 1.18 or newer, use `Get[T]` to decode
+a query result into a concrete type:
+
+```go
+import (
+	"fmt"
+
+	gojsonq "github.com/thedevsaddam/gojsonq/v2"
+)
+
+type User struct {
+	Name string `json:"name"`
+	Age  int    `json:"age"`
+}
+
+func main() {
+	users, err := gojsonq.Get[[]User](
+		gojsonq.New().FromString(`{"users":[{"name":"Ada","age":36}]}`).From("users"),
+	)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(users[0].Name)
+}
+```
+
+`gojsonq.As[T]` provides the same conversion for an existing `*Result`.
+
+### Query errors and value handling
+
+Query methods that return a `*JSONQ` keep processing errors on the query; check
+`Error()` or use the corresponding `...R` method where available. `Avg` returns
+zero and records an error when there are no numeric values to average. Numeric
+comparisons accept common signed and unsigned Go number types, and `in` accepts
+arrays and slices.
+
 ## Find more query API in [Wiki page](https://github.com/thedevsaddam/gojsonq/wiki/Queries)
 
 ## Bugs and Issues

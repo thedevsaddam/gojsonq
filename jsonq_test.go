@@ -54,6 +54,17 @@ func TestJSONQ_decode(t *testing.T) {
 	}
 }
 
+func TestJSONQ_decode_invalid_input_clears_previous_result(t *testing.T) {
+	jq := New().FromString(`{"name":"Ada"}`)
+	jq.FromString(`{"name":`)
+	if got := jq.Get(); got != nil {
+		t.Fatalf("invalid input exposed stale data: %#v", got)
+	}
+	if jq.Error() == nil {
+		t.Fatal("expected the decode error to be retained")
+	}
+}
+
 func TestJSONQ_Copy(t *testing.T) {
 	jq := New()
 	mp := map[string]int{}
@@ -225,6 +236,13 @@ func TestJSONQ_Macro(t *testing.T) {
 	})
 	if jq.Error() == nil {
 		t.Error("failed to throw error for already registered macro")
+	}
+}
+
+func TestJSONQ_Macro_rejects_nil_function(t *testing.T) {
+	jq := New().Macro("nilMacro", nil)
+	if jq.Error() == nil {
+		t.Fatal("expected nil query functions to be rejected")
 	}
 }
 
@@ -661,9 +679,24 @@ func TestJSONQ_SortBy_float_ascending_order(t *testing.T) {
 	jq := New().FromString(jsonStr).
 		From("vendor.items").
 		SortBy("price")
-	expected := `[{"id":null,"name":"HP core i3 SSD","price":850},{"id":4,"name":"Fujitsu","price":850},{"id":5,"key":2300,"name":"HP core i5","price":850},{"id":6,"name":"HP core i7","price":950},{"id":3,"name":"Sony VAIO","price":1200},{"id":1,"name":"MacBook Pro 13 inch retina","price":1350},{"id":2,"name":"MacBook Pro 15 inch retina","price":1700}]`
+	expected := `[{"id":4,"name":"Fujitsu","price":850},{"id":5,"key":2300,"name":"HP core i5","price":850},{"id":null,"name":"HP core i3 SSD","price":850},{"id":6,"name":"HP core i7","price":950},{"id":3,"name":"Sony VAIO","price":1200},{"id":1,"name":"MacBook Pro 13 inch retina","price":1350},{"id":2,"name":"MacBook Pro 15 inch retina","price":1700}]`
 	out := jq.Get()
 	assertJSON(t, out, expected, "sorting array of object by its key (price-float64) in ascending desc")
+}
+
+func TestJSONQ_SortBy_stable_and_does_not_mutate_source(t *testing.T) {
+	source := []interface{}{
+		map[string]interface{}{"rank": float64(1), "name": "first"},
+		map[string]interface{}{"rank": float64(1), "name": "second"},
+		map[string]interface{}{"rank": float64(0), "name": "third"},
+	}
+	result := New().FromInterface(source).SortBy("rank").Get()
+	expected := `[{"name":"third","rank":0},{"name":"first","rank":1},{"name":"second","rank":1}]`
+	assertJSON(t, result, expected)
+
+	if got := source[0].(map[string]interface{})["name"]; got != "first" {
+		t.Fatalf("sorting modified the source slice: first item name is %v", got)
+	}
 }
 
 func TestJSONQ_SortBy_float_descending_order(t *testing.T) {
@@ -759,6 +792,20 @@ func TestJSONQ_Distinct(t *testing.T) {
 	expected := `[{"id":1,"name":"MacBook Pro 13 inch retina","price":1350},{"id":2,"name":"MacBook Pro 15 inch retina","price":1700},{"id":3,"name":"Sony VAIO","price":1200},{"id":4,"name":"Fujitsu","price":850},{"id":6,"name":"HP core i7","price":950}]`
 	out := jq.Get()
 	assertJSON(t, out, expected, "Distinct expecting result")
+}
+
+func TestJSONQ_DistinctAndGroupBy_distinguish_string_and_boolean_keys(t *testing.T) {
+	const input = `[{"key":"true","id":"string"},{"key":true,"id":"boolean"}]`
+
+	distinct := New().FromString(input).Distinct("key").Get().([]interface{})
+	if len(distinct) != 2 {
+		t.Fatalf("expected both differently typed values in distinct result, got %#v", distinct)
+	}
+
+	grouped := New().FromString(input).GroupBy("key").Get().(map[string][]interface{})
+	if len(grouped) != 2 || len(grouped[`"true"`]) != 1 || len(grouped["true"]) != 1 {
+		t.Fatalf("expected separate groups for string and boolean values, got %#v", grouped)
+	}
 }
 
 func TestJSONQ_Distinct_expecting_error(t *testing.T) {
@@ -1255,6 +1302,16 @@ func TestJSONQ_Avg_array(t *testing.T) {
 	out := jq.Avg()
 	expected := `1056.8116666666667`
 	assertJSON(t, out, expected, "Avg expecting average an array")
+}
+
+func TestJSONQ_Avg_empty_result(t *testing.T) {
+	jq := New().FromString(`[]`)
+	if got := jq.Avg(); got != 0 {
+		t.Fatalf("expected zero for an empty average, got %v", got)
+	}
+	if jq.Error() == nil {
+		t.Fatal("expected an empty average to report an error")
+	}
 }
 
 func TestJSONQ_Avg_array_of_objects(t *testing.T) {

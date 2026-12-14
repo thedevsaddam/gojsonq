@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/ioutil"
+	"os"
+	"strings"
 )
 
 // New returns a new instance of JSONQ
@@ -34,6 +35,7 @@ const defaultSeparator = "."
 type query struct {
 	key, operator string
 	value         interface{}
+	path          []string
 }
 
 // JSONQ describes a JSONQ type which contains all the state
@@ -60,11 +62,15 @@ func (j *JSONQ) String() string {
 
 // decode decodes the raw message to Go data structure
 func (j *JSONQ) decode() *JSONQ {
-	err := j.option.decoder.Decode(j.raw, &j.rootJSONContent)
+	var content interface{}
+	err := j.option.decoder.Decode(j.raw, &content)
 	if err != nil {
+		j.rootJSONContent = nil
+		j.jsonContent = nil
 		return j.addError(err)
 	}
-	j.jsonContent = j.rootJSONContent
+	j.rootJSONContent = content
+	j.jsonContent = content
 	return j
 }
 
@@ -77,7 +83,7 @@ func (j *JSONQ) Copy() *JSONQ {
 
 // File read the json content from physical file
 func (j *JSONQ) File(filename string) *JSONQ {
-	bb, err := ioutil.ReadFile(filename)
+	bb, err := os.ReadFile(filename)
 	if err != nil {
 		return j.addError(err)
 	}
@@ -133,6 +139,10 @@ func (j *JSONQ) addError(err error) *JSONQ {
 func (j *JSONQ) Macro(operator string, fn QueryFunc) *JSONQ {
 	if _, ok := j.queryMap[operator]; ok {
 		j.addError(fmt.Errorf("%s is already registered in query map", operator))
+		return j
+	}
+	if fn == nil {
+		j.addError(fmt.Errorf("query function for %s cannot be nil", operator))
 		return j
 	}
 	j.queryMap[operator] = fn
@@ -216,6 +226,7 @@ func (j *JSONQ) Where(key, cond string, val interface{}) *JSONQ {
 		key:      key,
 		operator: cond,
 		value:    val,
+		path:     strings.Split(key, j.option.separator),
 	}
 	if j.queryIndex == 0 && len(j.queries) == 0 {
 		var qq []query
@@ -268,6 +279,7 @@ func (j *JSONQ) OrWhere(key, cond string, val interface{}) *JSONQ {
 		key:      key,
 		operator: cond,
 		value:    val,
+		path:     strings.Split(key, j.option.separator),
 	})
 	j.queries = append(j.queries, qq)
 	return j
@@ -329,7 +341,7 @@ func (j *JSONQ) findInMap(vm map[string]interface{}) []interface{} {
 				j.addError(fmt.Errorf("invalid operator %s", q.operator))
 				return result
 			}
-			nv, errnv := getNestedValue(vm, q.key, j.option.separator)
+			nv, errnv := getNestedValueParts(vm, q.path)
 			if errnv != nil {
 				j.addError(errnv)
 				andPassed = false
@@ -377,6 +389,9 @@ func (j *JSONQ) GroupBy(property string) *JSONQ {
 	j.prepare()
 
 	dt := map[string][]interface{}{}
+	groups := make(map[string][]interface{})
+	labels := make(map[string]string)
+	labelKeys := make(map[string]map[string]struct{})
 	if aa, ok := j.jsonContent.([]interface{}); ok {
 		for _, a := range aa {
 			if vm, ok := a.(map[string]interface{}); ok {
@@ -384,10 +399,29 @@ func (j *JSONQ) GroupBy(property string) *JSONQ {
 				if err != nil {
 					j.addError(err)
 				} else {
-					dt[toString(v)] = append(dt[toString(v)], vm)
+					encoded, err := json.Marshal(v)
+					if err != nil {
+						j.addError(err)
+						continue
+					}
+					key := string(encoded)
+					label := toString(v)
+					groups[key] = append(groups[key], vm)
+					labels[key] = label
+					if labelKeys[label] == nil {
+						labelKeys[label] = make(map[string]struct{})
+					}
+					labelKeys[label][key] = struct{}{}
 				}
 			}
 		}
+	}
+	for key, values := range groups {
+		label := labels[key]
+		if len(labelKeys[label]) > 1 {
+			label = key
+		}
+		dt[label] = values
 	}
 	// replace the new result with the previous result
 	j.jsonContent = dt
@@ -448,9 +482,14 @@ func (j *JSONQ) distinct() *JSONQ {
 				if err != nil {
 					j.addError(err)
 				} else {
-					if _, exist := m[toString(v)]; !exist {
+					key, err := json.Marshal(v)
+					if err != nil {
+						j.addError(err)
+						continue
+					}
+					if _, exist := m[string(key)]; !exist {
 						dt = append(dt, vm)
-						m[toString(v)] = true
+						m[string(key)] = true
 					}
 				}
 			}
@@ -471,6 +510,7 @@ func (j *JSONQ) sortBy(property string, asc bool) *JSONQ {
 		return j
 	}
 
+	sortResult = append([]interface{}(nil), sortResult...)
 	sm := &sortMap{}
 	sm.separator = j.option.separator
 	sm.key = property
@@ -651,7 +691,7 @@ func (j *JSONQ) Nth(index int) interface{} {
 			j.addError(fmt.Errorf("list is empty"))
 			return empty
 		}
-		if abs(index) > alen {
+		if index < -alen || index > alen {
 			j.addError(fmt.Errorf("index out of range"))
 			return empty
 		}
@@ -818,10 +858,17 @@ func (j *JSONQ) Sum(property ...string) float64 {
 	return sum
 }
 
-// Avg returns average of values from array or from map using property
+// Avg returns the average of values from an array or map using property. If
+// there are no values to average, it returns zero and records an error.
 func (j *JSONQ) Avg(property ...string) float64 {
 	var sum float64
 	fl := j.getAggregationValues(property...)
+	if len(fl) == 0 {
+		if j.Error() == nil {
+			j.addError(fmt.Errorf("cannot calculate average of an empty result"))
+		}
+		return 0
+	}
 	for _, flt := range fl {
 		sum += flt
 	}

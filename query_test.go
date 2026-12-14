@@ -60,6 +60,17 @@ func Test_eq(t *testing.T) {
 	}
 }
 
+func Test_eq_numeric_types_from_interface(t *testing.T) {
+	matched, err := eq(int64(9), 9)
+	if err != nil || !matched {
+		t.Fatalf("expected equal numeric values to match, got (%v, %v)", matched, err)
+	}
+	matched, err = eq(uint64(9), float64(8))
+	if err != nil || matched {
+		t.Fatalf("expected unequal numeric values not to match, got (%v, %v)", matched, err)
+	}
+}
+
 func Test_neq(t *testing.T) {
 	testCases := []struct {
 		x        interface{}
@@ -494,6 +505,16 @@ func Test_in(t *testing.T) {
 		{
 			x:        float64(14),
 			y:        []float64{11, 12, 14, 18},
+			expected: true,
+		},
+		{
+			x:        int64(14),
+			y:        []interface{}{int(11), uint64(14)},
+			expected: true,
+		},
+		{
+			x:        3,
+			y:        [3]int{1, 2, 3},
 			expected: true,
 		},
 	}
